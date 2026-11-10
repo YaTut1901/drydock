@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "drydock"
+version = "0.1.0"
+description = "Orchestrate the development pipeline of an autonomous device."
+requires-python = ">=3.11"
+dependencies = ["PyYAML>=6"]
+
+[project.scripts]
+drydock = "drydock.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["drydock*"]

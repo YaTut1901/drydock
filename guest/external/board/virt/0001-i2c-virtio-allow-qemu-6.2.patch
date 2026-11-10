@@ -1,0 +1,25 @@
+From: drydock <drydock@localhost>
+Subject: i2c-virtio: accept QEMU 6.2 vhost-user-i2c
+
+QEMU 6.2's vhost-user-i2c device does not advertise
+VIRTIO_I2C_F_ZERO_LENGTH_REQUEST. The drydock devices never send a
+zero-length request, so the adapter can probe without that bit.
+
+---
+ drivers/i2c/busses/i2c-virtio.c | 4 ----
+ 1 file changed, 4 deletions(-)
+
+diff --git a/drivers/i2c/busses/i2c-virtio.c b/drivers/i2c/busses/i2c-virtio.c
+--- a/drivers/i2c/busses/i2c-virtio.c
++++ b/drivers/i2c/busses/i2c-virtio.c
+@@ -193,10 +193,6 @@ static int virtio_i2c_probe(struct virtio_device *vdev)
+ 	struct virtio_i2c *vi;
+ 	int ret;
+ 
+-	if (!virtio_has_feature(vdev, VIRTIO_I2C_F_ZERO_LENGTH_REQUEST))
+-		return dev_err_probe(&vdev->dev, -EINVAL,
+-				     "Zero-length request feature is mandatory\n");
+-
+ 	vi = devm_kzalloc(&vdev->dev, sizeof(*vi), GFP_KERNEL);
+ 	if (!vi)
+ 		return -ENOMEM;

@@ -1,0 +1,2 @@
+SUBSYSTEM=="iio", ATTR{name}=="mpu6050", SYMLINK+="imu0"
+SUBSYSTEM=="iio", ATTR{name}=="airframe0", SYMLINK+="airframe0"
