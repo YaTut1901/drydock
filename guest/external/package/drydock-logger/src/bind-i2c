@@ -1,7 +1,0 @@
-#!/bin/sh
-set -eu
-for bus in /sys/bus/i2c/devices/i2c-*; do
-    [ -e "$bus/new_device" ] || continue
-    echo mpu6050 0x68 > "$bus/new_device" 2>/dev/null || true
-    echo airframe 0x69 > "$bus/new_device" 2>/dev/null || true
-done

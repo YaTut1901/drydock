@@ -1,2 +1,0 @@
-source "$BR2_EXTERNAL_DRYDOCK_PATH/package/airframe/Config.in"
-source "$BR2_EXTERNAL_DRYDOCK_PATH/package/drydock-logger/Config.in"

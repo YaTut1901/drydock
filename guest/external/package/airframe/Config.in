@@ -1,5 +1,0 @@
-config BR2_PACKAGE_AIRFRAME
-	bool "airframe i2c driver"
-	depends on BR2_LINUX_KERNEL
-	help
-	  IIO driver for the drydock airframe device at I2C 0x69.

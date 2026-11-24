@@ -3,10 +3,4 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
-run/
-images/*.qcow2
-images/Image
-guest/buildroot/
-guest/build/
-guest/i2c-backend/i2c-backend
 .swap

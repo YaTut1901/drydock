@@ -1,4 +1,0 @@
-config BR2_PACKAGE_DRYDOCK_LOGGER
-	bool "drydock logger"
-	help
-	  Logger and boot units that read imu0 and airframe0.
