@@ -12,13 +12,8 @@ def valid_manifest() -> dict:
         "name": "sample",
         "version": "1.0.0",
         "description": "A sample device",
+        "scene": {"module": "sample"},
     }
-
-
-def write_archive(path: Path, files: dict[str, bytes]) -> None:
-    with zipfile.ZipFile(path, "w") as archive:
-        for name, content in files.items():
-            archive.writestr(name, content)
 
 
 @pytest.fixture

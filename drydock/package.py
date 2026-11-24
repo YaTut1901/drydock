@@ -17,6 +17,7 @@ from typing import Any
 import yaml
 
 from drydock.errors import PackageError
+from drydock.msgs import known_gz_messages
 from drydock.semver import is_semver
 
 API_VERSION = "drydock.dev/v1"
@@ -57,10 +58,30 @@ class Driver:
 
 
 @dataclass(frozen=True)
+class Port:
+    """A named topic contract between the scene component and the body code."""
+
+    name: str
+    direction: str
+    msg: str
+    required: bool
+
+
+@dataclass(frozen=True)
+class Scene:
+    """Python system the package runs inside the vessel model."""
+
+    module: str
+    path: str
+    values: dict[str, Any]
+    ports: tuple[Port, ...]
+
+
+@dataclass(frozen=True)
 class DevicePackage:
     """The parts of a device package other drydock code can rely on.
 
-    Later stories fill in the scene, driver, and stream.
+    Later stories fill in the stream.
     """
 
     api_version: str
@@ -68,6 +89,7 @@ class DevicePackage:
     name: str
     version: str
     description: str | None
+    scene: Scene
     bus: Bus | None = None
     driver: Driver | None = None
 
@@ -97,6 +119,7 @@ def validate_manifest(data: Mapping[str, Any]) -> DevicePackage:
         name=name,
         version=version,
         description=description,
+        scene=_parse_scene(data),
         bus=bus,
         driver=_parse_driver(data, required=bus is not None),
     )
@@ -130,6 +153,8 @@ def load_package(path: str | Path) -> DevicePackage:
         raise PackageError(f"device.yaml is not valid YAML: {exc}") from exc
     package = validate_manifest(data)
     _require_driver_files(package, names)
+    if package.scene.path not in names:
+        raise PackageError(f"{package.scene.path} is missing from the archive")
     return package
 
 
@@ -225,7 +250,96 @@ def _extract_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo, root: Path) 
     target.write_bytes(archive.read(info))
 
 
+_DIRECTIONS = frozenset({"produces", "consumes"})
 _KERNEL_CONSTRAINT = re.compile(r"^(>=|<=|>|<|==|=)\s*\d+(?:\.\d+)*$")
+
+
+def _parse_scene(data: Mapping[str, Any]) -> Scene:
+    scene = data.get("scene")
+    if not isinstance(scene, Mapping):
+        raise PackageError("scene.module is required")
+    module = scene.get("module")
+    path = _scene_module_path(module)
+    values = scene.get("values", {})
+    if values is None:
+        values = {}
+    if not isinstance(values, Mapping):
+        raise PackageError("scene.values must be a mapping")
+    _check_values(values, "scene.values")
+    ports = _parse_ports(scene.get("ports", {}))
+    return Scene(module, path, dict(values), ports)
+
+
+def _scene_module_path(module: Any) -> str:
+    if (
+        not isinstance(module, str)
+        or module == ""
+        or "/" in module
+        or "\\" in module
+        or ".." in module
+        or module.startswith(".")
+    ):
+        raise PackageError("scene.module is outside the package")
+    return f"scene/{module}.py"
+
+
+def _check_values(values: Mapping[str, Any], label: str) -> None:
+    for key, value in values.items():
+        if not isinstance(key, str):
+            raise PackageError(f"{label} keys must be strings")
+        _check_value(value, f"{label}.{key}")
+
+
+def _check_value(value: Any, label: str) -> None:
+    if isinstance(value, Mapping):
+        _check_values(value, label)
+        return
+    if isinstance(value, list):
+        if any(isinstance(item, (list, Mapping)) for item in value):
+            raise PackageError(f"{label} must be a list of scalars")
+        kinds = {_scalar_kind(item) for item in value}
+        if None in kinds or len(kinds) > 1:
+            raise PackageError(f"{label} must be a list of scalars of one type")
+        if any(isinstance(item, str) and any(character.isspace() for character in item) for item in value):
+            raise PackageError(f"{label} list elements must not contain whitespace")
+        return
+    if _scalar_kind(value) is None:
+        raise PackageError(f"{label} must be a scalar, a list of scalars, or a nested mapping")
+
+
+def _scalar_kind(value: Any) -> str | None:
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, int):
+        return "int"
+    if isinstance(value, float):
+        return "float"
+    if isinstance(value, str):
+        return "str"
+    return None
+
+
+def _parse_ports(value: Any) -> tuple[Port, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, Mapping):
+        raise PackageError("scene.ports must be a mapping")
+    known = known_gz_messages()
+    ports: list[Port] = []
+    for name, port in value.items():
+        if not isinstance(name, str) or not isinstance(port, Mapping):
+            raise PackageError("a scene port must be a mapping")
+        direction = port.get("direction")
+        if direction not in _DIRECTIONS:
+            raise PackageError("a port direction must be produces or consumes")
+        required = port.get("required")
+        if not isinstance(required, bool):
+            raise PackageError("port required must be a boolean")
+        msg = port.get("msg")
+        if not isinstance(msg, str) or msg not in known:
+            raise PackageError(f"port msg {msg!r} is not a gz.msgs type")
+        ports.append(Port(name, direction, msg, required))
+    return tuple(ports)
 
 
 def _parse_driver(data: Mapping[str, Any], *, required: bool) -> Driver | None:

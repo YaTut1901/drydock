@@ -1,0 +1,26 @@
+apiVersion: drydock.dev/v1
+kind: Device
+name: airframe
+version: 1.0.0
+
+bus:
+  type: i2c
+  addresses: [0x69]
+  default_address: 0x69
+
+registers:
+  size: 256
+  regions:
+    - range: [0x00, 0x09]
+      owner: scene
+
+scene:
+  module: airframe
+  values:
+    rotor_joints: [rotor_0_joint, rotor_1_joint, rotor_2_joint, rotor_3_joint]
+    publish_hz: 50
+  ports: {}
+
+driver:
+  module: driver/module
+  i2c_name: airframe

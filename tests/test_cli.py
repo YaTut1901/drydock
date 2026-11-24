@@ -38,7 +38,7 @@ def test_s9_build_does_not_start_the_daemon(tmp_path: Path):
     home.mkdir()
     runtime.mkdir()
     archive = tmp_path / "sample-1.0.0.ddpkg"
-    write_archive(archive, {"device.yaml": MANIFEST})
+    write_archive(archive, {"device.yaml": MANIFEST, "scene/sample.py": b""})
     before = _drydockd_processes()
 
     built = _build(archive, home, runtime)

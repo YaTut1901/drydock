@@ -1,0 +1,29 @@
+apiVersion: drydock.dev/v1
+kind: Device
+name: motor
+version: 1.0.0
+description: Motor controller written by the guest and forwarded to the body
+
+bus:
+  type: i2c
+  addresses: [0x40]
+  default_address: 0x40
+
+registers:
+  size: 16
+  regions:
+    - range: [0x00, 0x07]
+      owner: guest
+      forward: true
+
+scene:
+  module: motor
+  ports:
+    motor_cmd:
+      direction: produces
+      msg: gz.msgs.Double_V
+      required: true
+
+driver:
+  kconfig: driver/kconfig
+  i2c_name: motor

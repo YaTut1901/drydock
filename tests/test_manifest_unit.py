@@ -208,6 +208,74 @@ def test_u18_driver_paths_stay_inside(bus_manifest):
             validate_manifest(broken)
 
 
+def test_u10_scene_module_is_required(manifest):
+    missing = dict(manifest)
+    del missing["scene"]
+    with pytest.raises(PackageError):
+        validate_manifest(missing)
+
+    without_module = dict(manifest)
+    without_module["scene"] = {}
+    with pytest.raises(PackageError):
+        validate_manifest(without_module)
+
+
+def test_u11_scene_value_types(manifest):
+    accepted = dict(manifest)
+    accepted["scene"] = {
+        "module": "sample",
+        "values": {
+            "link": "base_link",
+            "publish_hz": 100,
+            "enabled": True,
+            "joints": ["rotor_0", "rotor_1"],
+            "filters": {"lowpass": 10},
+        },
+    }
+    values = validate_manifest(accepted).scene.values
+    assert values["joints"] == ["rotor_0", "rotor_1"]
+    assert values["filters"] == {"lowpass": 10}
+
+    for bad in (
+        {"joints": ["rotor 0"]},
+        {"rows": [[1, 2]]},
+        {"mixed": [1, "a"]},
+    ):
+        broken = dict(manifest)
+        broken["scene"] = {"module": "sample", "values": bad}
+        with pytest.raises(PackageError):
+            validate_manifest(broken)
+
+
+def test_u12_scene_ports(manifest):
+    def with_port(**port: object):
+        data = dict(manifest)
+        data["scene"] = {
+            "module": "sample",
+            "ports": {"motor_cmd": port},
+        }
+        return data
+
+    package = validate_manifest(
+        with_port(direction="produces", msg="gz.msgs.Double_V", required=True)
+    )
+    assert package.scene.ports[0].msg == "gz.msgs.Double_V"
+
+    with pytest.raises(PackageError):
+        validate_manifest(with_port(direction="sideways", msg="gz.msgs.Double_V", required=True))
+    with pytest.raises(PackageError):
+        validate_manifest(with_port(direction="produces", msg="gz.msgs.Double_V", required="yes"))
+    with pytest.raises(PackageError):
+        validate_manifest(with_port(direction="produces", msg="gz.msgs.NoSuchType", required=True))
+
+
+def test_u18_scene_module_stays_inside(manifest):
+    broken = dict(manifest)
+    broken["scene"] = {"module": "../evil"}
+    with pytest.raises(PackageError):
+        validate_manifest(broken)
+
+
 def test_u17_archive_entry_names_stay_inside():
     assert entry_name_is_inside("scene/a.py")
     assert entry_name_is_inside("driver/module/Kbuild")

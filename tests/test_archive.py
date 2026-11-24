@@ -16,12 +16,17 @@ kind: Device
 name: sample
 version: 1.0.0
 description: A sample device
+scene:
+  module: sample
 """
 
 
 def test_load_package_reads_general_fields(tmp_path: Path):
     archive = tmp_path / "sample-1.0.0.ddpkg"
-    write_archive(archive, {"device.yaml": MANIFEST, "README.md": b"notes\n"})
+    write_archive(
+        archive,
+        {"device.yaml": MANIFEST, "scene/sample.py": b"", "README.md": b"notes\n"},
+    )
 
     package = load_package(archive)
 
@@ -110,7 +115,7 @@ def test_s3_rejects_entries_that_escape_the_archive(tmp_path: Path):
     assert not (tmp_path / "outside").exists()
 
 
-def test_s6_driver_files_must_be_in_the_archive(tmp_path: Path):
+def test_s6_declared_files_must_be_in_the_archive(tmp_path: Path):
     missing_kconfig = dict(MINIMAL)
     del missing_kconfig["driver/kconfig"]
     without_kbuild = dict(MINIMAL)
@@ -121,7 +126,10 @@ def test_s6_driver_files_must_be_in_the_archive(tmp_path: Path):
     del without_kbuild["driver/module/Kbuild"]
     without_kbuild["driver/module/chip.c"] = b"int probe(void) { return 0; }\n"
 
-    for files in (missing_kconfig, without_kbuild):
+    missing_scene = dict(MINIMAL)
+    del missing_scene["scene/sample.py"]
+
+    for files in (missing_kconfig, without_kbuild, missing_scene):
         archive = tmp_path / "broken.ddpkg"
         write_archive(archive, files)
         with pytest.raises(PackageError):
