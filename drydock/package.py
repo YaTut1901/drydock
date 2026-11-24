@@ -20,13 +20,36 @@ from drydock.semver import is_semver
 
 API_VERSION = "drydock.dev/v1"
 KIND = "Device"
+OWNERS = frozenset({"scene", "guest", "const"})
+
+
+@dataclass(frozen=True)
+class Region:
+    """One owned span of the register map. ``end`` is inclusive."""
+
+    start: int
+    end: int
+    owner: str
+    forward: bool
+
+
+@dataclass(frozen=True)
+class Bus:
+    """Register plane of a device: an I2C chip and its register map."""
+
+    type: str
+    addresses: tuple[int, ...]
+    default_address: int
+    size: int
+    reset: tuple[int, ...]
+    regions: tuple[Region, ...]
 
 
 @dataclass(frozen=True)
 class DevicePackage:
     """The parts of a device package other drydock code can rely on.
 
-    Later stories fill in the bus, registers, scene, driver, and stream.
+    Later stories fill in the scene, driver, and stream.
     """
 
     api_version: str
@@ -34,6 +57,7 @@ class DevicePackage:
     name: str
     version: str
     description: str | None
+    bus: Bus | None = None
 
 
 def validate_manifest(data: Mapping[str, Any]) -> DevicePackage:
@@ -60,6 +84,7 @@ def validate_manifest(data: Mapping[str, Any]) -> DevicePackage:
         name=name,
         version=version,
         description=description,
+        bus=_parse_bus(data),
     )
 
 
@@ -180,6 +205,98 @@ def _extract_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo, root: Path) 
         target.symlink_to(link)
         return
     target.write_bytes(archive.read(info))
+
+
+def _parse_bus(data: Mapping[str, Any]) -> Bus | None:
+    if "bus" not in data or data["bus"] is None:
+        return None
+    bus = data["bus"]
+    if not isinstance(bus, Mapping):
+        raise PackageError("bus must be a mapping")
+    bus_type = bus.get("type")
+    if bus_type != "i2c":
+        raise PackageError("bus.type must be i2c")
+    if "addresses" not in bus or bus["addresses"] is None:
+        raise PackageError("bus.addresses is required")
+    addresses = _addresses(bus["addresses"])
+    if "default_address" not in bus or bus["default_address"] is None:
+        raise PackageError("bus.default_address is required")
+    default_address = _byte(bus["default_address"], "bus.default_address")
+    if default_address not in addresses:
+        raise PackageError("bus.default_address must be one of bus.addresses")
+    size, reset, regions = _parse_registers(data)
+    return Bus(bus_type, addresses, default_address, size, reset, regions)
+
+
+def _addresses(value: Any) -> tuple[int, ...]:
+    if not isinstance(value, list) or not value:
+        raise PackageError("bus.addresses must list at least one address")
+    return tuple(_byte(item, "bus address") for item in value)
+
+
+def _parse_registers(data: Mapping[str, Any]) -> tuple[int, tuple[int, ...], tuple[Region, ...]]:
+    registers = data.get("registers")
+    if not isinstance(registers, Mapping) or "size" not in registers:
+        raise PackageError("registers.size is required")
+    size = registers["size"]
+    if isinstance(size, bool) or not isinstance(size, int) or not 1 <= size <= 256:
+        raise PackageError("registers.size must be from 1 to 256")
+    reset = _parse_reset(registers.get("reset"), size)
+    regions = _parse_regions(registers.get("regions"), size)
+    return size, reset, regions
+
+
+def _parse_reset(value: Any, size: int) -> tuple[int, ...]:
+    if value is None:
+        return tuple(0 for _ in range(size))
+    if not isinstance(value, Mapping):
+        raise PackageError("registers.reset must be a mapping")
+    registers = [0] * size
+    for key, byte in value.items():
+        if isinstance(key, bool) or not isinstance(key, int) or key < 0 or key >= size:
+            raise PackageError(f"registers.reset key {key!r} is outside the register map")
+        registers[key] = _byte(byte, f"registers.reset[{key}]")
+    return tuple(registers)
+
+
+def _parse_regions(value: Any, size: int) -> tuple[Region, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise PackageError("registers.regions must be a list")
+    regions: list[Region] = []
+    covered: set[int] = set()
+    for region in value:
+        if not isinstance(region, Mapping):
+            raise PackageError("a register region must be a mapping")
+        span = region.get("range")
+        if (
+            not isinstance(span, list)
+            or len(span) != 2
+            or any(isinstance(item, bool) or not isinstance(item, int) for item in span)
+        ):
+            raise PackageError("a region range must be two register addresses")
+        start, end = span
+        if start < 0 or end >= size or start > end:
+            raise PackageError("a region range is outside the register map")
+        owner = region.get("owner")
+        if owner not in OWNERS:
+            raise PackageError("a region owner must be scene, guest, or const")
+        forward = region.get("forward", False)
+        if not isinstance(forward, bool):
+            raise PackageError("region forward must be a boolean")
+        overlap = covered.intersection(range(start, end + 1))
+        if overlap:
+            raise PackageError("register regions overlap")
+        covered.update(range(start, end + 1))
+        regions.append(Region(start, end, owner, forward))
+    return tuple(regions)
+
+
+def _byte(value: Any, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 255:
+        raise PackageError(f"{label} must fit in an unsigned byte")
+    return value
 
 
 def _require_string(data: Mapping[str, Any], field: str) -> str:

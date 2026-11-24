@@ -24,3 +24,14 @@ def write_archive(path: Path, files: dict[str, bytes]) -> None:
 @pytest.fixture
 def manifest() -> dict:
     return valid_manifest()
+
+
+@pytest.fixture
+def bus_manifest(manifest: dict) -> dict:
+    manifest["bus"] = {
+        "type": "i2c",
+        "addresses": [0x68, 0x69],
+        "default_address": 0x68,
+    }
+    manifest["registers"] = {"size": 16}
+    return manifest

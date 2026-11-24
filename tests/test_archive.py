@@ -110,6 +110,42 @@ def test_s3_rejects_entries_that_escape_the_archive(tmp_path: Path):
     assert not (tmp_path / "outside").exists()
 
 
+def test_s5_overlapping_regions_are_not_unpacked(tmp_path: Path):
+    cache = tmp_path / "cache"
+    archive = tmp_path / "sample-1.0.0.ddpkg"
+    write_archive(archive, MINIMAL)
+    unpack_package(archive, cache_root=cache)
+    unpacked = cache / "packages" / "sample-1.0.0"
+    marker = unpacked / "marker.txt"
+    marker.write_text("keep\n", encoding="utf-8")
+
+    overlap = dict(MINIMAL)
+    overlap["device.yaml"] = b"""\
+apiVersion: drydock.dev/v1
+kind: Device
+name: sample
+version: 1.0.0
+bus:
+  type: i2c
+  addresses: [0x68]
+  default_address: 0x68
+registers:
+  size: 16
+  regions:
+    - range: [0, 3]
+      owner: scene
+    - range: [3, 5]
+      owner: guest
+"""
+    bad = tmp_path / "overlap.ddpkg"
+    write_archive(bad, overlap)
+    with pytest.raises(PackageError):
+        unpack_package(bad, cache_root=cache)
+
+    assert marker.read_text(encoding="utf-8") == "keep\n"
+    assert (unpacked / "driver" / "kconfig").read_bytes() == MINIMAL["driver/kconfig"]
+
+
 def test_s4_replaces_cached_package_with_the_same_name(tmp_path: Path):
     cache = tmp_path / "cache"
     first = dict(MINIMAL)

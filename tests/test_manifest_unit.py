@@ -48,6 +48,124 @@ def test_u2_name_version_and_description(manifest):
     assert validate_manifest(without_description).description is None
 
 
+def test_u4_bus_type_and_addresses(bus_manifest):
+    assert validate_manifest(bus_manifest).bus.addresses == (0x68, 0x69)
+
+    wrong_type = dict(bus_manifest)
+    wrong_type["bus"] = dict(bus_manifest["bus"])
+    wrong_type["bus"]["type"] = "spi"
+    with pytest.raises(PackageError):
+        validate_manifest(wrong_type)
+
+    missing_addresses = dict(bus_manifest)
+    missing_addresses["bus"] = dict(bus_manifest["bus"])
+    del missing_addresses["bus"]["addresses"]
+    with pytest.raises(PackageError):
+        validate_manifest(missing_addresses)
+
+    wide = dict(bus_manifest)
+    wide["bus"] = dict(bus_manifest["bus"], addresses=[0xFF], default_address=0xFF)
+    assert validate_manifest(wide).bus.default_address == 0xFF
+
+    for address in (0x100, -1):
+        broken = dict(bus_manifest)
+        broken["bus"] = dict(bus_manifest["bus"], addresses=[address], default_address=address)
+        with pytest.raises(PackageError):
+            validate_manifest(broken)
+
+    unknown_default = dict(bus_manifest)
+    unknown_default["bus"] = dict(bus_manifest["bus"], default_address=0x10)
+    with pytest.raises(PackageError):
+        validate_manifest(unknown_default)
+
+
+def test_u5_register_map_size_and_reset(bus_manifest):
+    without_size = dict(bus_manifest)
+    del without_size["registers"]
+    with pytest.raises(PackageError):
+        validate_manifest(without_size)
+
+    full = dict(bus_manifest)
+    full["registers"] = {"size": 256}
+    assert validate_manifest(full).bus.size == 256
+
+    too_big = dict(bus_manifest)
+    too_big["registers"] = {"size": 257}
+    with pytest.raises(PackageError):
+        validate_manifest(too_big)
+
+    size = bus_manifest["registers"]["size"]
+    edge = dict(bus_manifest)
+    edge["registers"] = {"size": size, "reset": {size - 1: 1}}
+    assert validate_manifest(edge).bus.reset[size - 1] == 1
+
+    for reset in ({size: 0}, {0: 256}, {0: -1}):
+        broken = dict(bus_manifest)
+        broken["registers"] = {"size": size, "reset": reset}
+        with pytest.raises(PackageError):
+            validate_manifest(broken)
+
+
+def test_u6_missing_reset_values_are_zero(bus_manifest):
+    package = validate_manifest(bus_manifest)
+    assert package.bus.reset == tuple(0 for _ in range(package.bus.size))
+
+    with_const = dict(bus_manifest)
+    with_const["registers"] = {
+        "size": 16,
+        "regions": [{"range": [0, 1], "owner": "const"}],
+    }
+    package = validate_manifest(with_const)
+    assert package.bus.reset[0] == 0
+    assert package.bus.reset[1] == 0
+
+
+def test_u7_region_range_owner_and_forward(bus_manifest):
+    outside = dict(bus_manifest)
+    outside["registers"] = {
+        "size": 16,
+        "regions": [{"range": [0, 16], "owner": "scene"}],
+    }
+    with pytest.raises(PackageError):
+        validate_manifest(outside)
+
+    bad_owner = dict(bus_manifest)
+    bad_owner["registers"] = {
+        "size": 16,
+        "regions": [{"range": [0, 1], "owner": "host"}],
+    }
+    with pytest.raises(PackageError):
+        validate_manifest(bad_owner)
+
+    bad_forward = dict(bus_manifest)
+    bad_forward["registers"] = {
+        "size": 16,
+        "regions": [{"range": [0, 1], "owner": "guest", "forward": "yes"}],
+    }
+    with pytest.raises(PackageError):
+        validate_manifest(bad_forward)
+
+
+def test_u8_regions_must_not_overlap(bus_manifest):
+    def regions(*spans: tuple[int, int]):
+        data = dict(bus_manifest)
+        data["registers"] = {
+            "size": 16,
+            "regions": [{"range": list(span), "owner": "scene"} for span in spans],
+        }
+        return data
+
+    for spans in (((0x00, 0x03), (0x03, 0x05)), ((0x00, 0x05), (0x01, 0x02))):
+        with pytest.raises(PackageError):
+            validate_manifest(regions(*spans))
+
+    package = validate_manifest(regions((0x00, 0x03), (0x04, 0x07)))
+    assert [(region.start, region.end) for region in package.bus.regions] == [
+        (0x00, 0x03),
+        (0x04, 0x07),
+    ]
+
+
 def test_u17_archive_entry_names_stay_inside():
     assert entry_name_is_inside("scene/a.py")
     assert entry_name_is_inside("driver/module/Kbuild")
