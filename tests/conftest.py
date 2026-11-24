@@ -34,4 +34,5 @@ def bus_manifest(manifest: dict) -> dict:
         "default_address": 0x68,
     }
     manifest["registers"] = {"size": 16}
+    manifest["driver"] = {"kconfig": "driver/kconfig", "i2c_name": "sample"}
     return manifest

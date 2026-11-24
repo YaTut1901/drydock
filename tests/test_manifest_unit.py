@@ -166,6 +166,48 @@ def test_u8_regions_must_not_overlap(bus_manifest):
     ]
 
 
+def test_u9_driver_fields(bus_manifest):
+    missing = dict(bus_manifest)
+    missing["driver"] = {}
+    with pytest.raises(PackageError):
+        validate_manifest(missing)
+    del missing["driver"]
+    with pytest.raises(PackageError):
+        validate_manifest(missing)
+
+    for driver in (
+        {"kconfig": "driver/kconfig", "i2c_name": "sample"},
+        {"module": "driver/module", "i2c_name": "sample"},
+        {"kconfig": "driver/kconfig", "module": "driver/module", "i2c_name": "sample"},
+    ):
+        accepted = dict(bus_manifest)
+        accepted["driver"] = driver
+        package = validate_manifest(accepted)
+        assert package.driver.i2c_name == "sample"
+
+    no_name = dict(bus_manifest)
+    no_name["driver"] = {"kconfig": "driver/kconfig"}
+    with pytest.raises(PackageError):
+        validate_manifest(no_name)
+
+    ranged = dict(bus_manifest)
+    ranged["driver"] = {"kconfig": "driver/kconfig", "i2c_name": "sample", "kernel": ">=6.18"}
+    assert validate_manifest(ranged).driver.kernel == ">=6.18"
+
+    broken = dict(bus_manifest)
+    broken["driver"] = {"kconfig": "driver/kconfig", "i2c_name": "sample", "kernel": "abc"}
+    with pytest.raises(PackageError):
+        validate_manifest(broken)
+
+
+def test_u18_driver_paths_stay_inside(bus_manifest):
+    for field, path in (("kconfig", "../../etc/kconfig"), ("module", "/abs")):
+        broken = dict(bus_manifest)
+        broken["driver"] = {"i2c_name": "sample", field: path}
+        with pytest.raises(PackageError):
+            validate_manifest(broken)
+
+
 def test_u17_archive_entry_names_stay_inside():
     assert entry_name_is_inside("scene/a.py")
     assert entry_name_is_inside("driver/module/Kbuild")

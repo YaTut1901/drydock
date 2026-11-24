@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import posixpath
+import re
 import shutil
 import stat
 import tempfile
@@ -46,6 +47,16 @@ class Bus:
 
 
 @dataclass(frozen=True)
+class Driver:
+    """Guest driver declared by a package that has a register plane."""
+
+    kconfig: str | None
+    module: str | None
+    i2c_name: str
+    kernel: str | None
+
+
+@dataclass(frozen=True)
 class DevicePackage:
     """The parts of a device package other drydock code can rely on.
 
@@ -58,6 +69,7 @@ class DevicePackage:
     version: str
     description: str | None
     bus: Bus | None = None
+    driver: Driver | None = None
 
 
 def validate_manifest(data: Mapping[str, Any]) -> DevicePackage:
@@ -78,13 +90,15 @@ def validate_manifest(data: Mapping[str, Any]) -> DevicePackage:
     if not is_semver(version):
         raise PackageError(f"version {version!r} is not a semantic version")
     description = _optional_string(data, "description")
+    bus = _parse_bus(data)
     return DevicePackage(
         api_version=api_version,
         kind=kind,
         name=name,
         version=version,
         description=description,
-        bus=_parse_bus(data),
+        bus=bus,
+        driver=_parse_driver(data, required=bus is not None),
     )
 
 
@@ -105,17 +119,18 @@ def load_package(path: str | Path) -> DevicePackage:
     try:
         with zipfile.ZipFile(archive_path) as archive:
             _reject_escaping_entries(archive)
-            try:
-                raw = archive.read("device.yaml")
-            except KeyError:
-                raise PackageError("device.yaml must be at the root of the archive") from None
+            names = {_entry_name(info.filename) for info in archive.infolist()}
+            manifest = _manifest_entry(archive)
+            raw = archive.read(manifest)
     except zipfile.BadZipFile as exc:
         raise PackageError(f"{archive_path} is not a zip archive") from exc
     try:
         data = yaml.safe_load(raw)
     except yaml.YAMLError as exc:
         raise PackageError(f"device.yaml is not valid YAML: {exc}") from exc
-    return validate_manifest(data)
+    package = validate_manifest(data)
+    _require_driver_files(package, names)
+    return package
 
 
 def default_cache_root() -> Path:
@@ -195,8 +210,11 @@ def _extract_replacing(archive_path: Path, destination: Path) -> None:
 
 
 def _extract_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo, root: Path) -> None:
-    target = root / info.filename
-    if info.filename.endswith("/"):
+    name = _entry_name(info.filename)
+    if name == "":
+        return
+    target = root / name
+    if name.endswith("/"):
         target.mkdir(parents=True, exist_ok=True)
         return
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -205,6 +223,74 @@ def _extract_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo, root: Path) 
         target.symlink_to(link)
         return
     target.write_bytes(archive.read(info))
+
+
+_KERNEL_CONSTRAINT = re.compile(r"^(>=|<=|>|<|==|=)\s*\d+(?:\.\d+)*$")
+
+
+def _parse_driver(data: Mapping[str, Any], *, required: bool) -> Driver | None:
+    if "driver" not in data or data["driver"] is None:
+        if required:
+            raise PackageError("driver.kconfig or driver.module is required")
+        return None
+    driver = data["driver"]
+    if not isinstance(driver, Mapping):
+        raise PackageError("driver must be a mapping")
+    kconfig = driver.get("kconfig")
+    module = driver.get("module")
+    if kconfig is None and module is None:
+        raise PackageError("driver.kconfig or driver.module is required")
+    if kconfig is not None:
+        kconfig = _path_inside(kconfig, "driver.kconfig")
+    if module is not None:
+        module = _path_inside(module, "driver.module")
+    if "i2c_name" not in driver or driver["i2c_name"] is None:
+        raise PackageError("driver.i2c_name is required")
+    i2c_name = driver["i2c_name"]
+    if not isinstance(i2c_name, str) or i2c_name == "":
+        raise PackageError("driver.i2c_name must be a string")
+    kernel = driver.get("kernel")
+    if kernel is not None:
+        kernel = _kernel_range(kernel)
+    return Driver(kconfig, module, i2c_name, kernel)
+
+
+def _path_inside(value: Any, label: str) -> str:
+    if not isinstance(value, str) or value == "" or not entry_name_is_inside(value):
+        raise PackageError(f"{label} is outside the package")
+    return value
+
+
+def _kernel_range(value: Any) -> str:
+    if not isinstance(value, str):
+        raise PackageError("driver.kernel must be a version range")
+    parts = [part.strip() for part in value.split(",") if part.strip() != ""]
+    if not parts or any(_KERNEL_CONSTRAINT.fullmatch(part) is None for part in parts):
+        raise PackageError(f"driver.kernel {value!r} is not a version range")
+    return value
+
+
+def _require_driver_files(package: DevicePackage, names: set[str]) -> None:
+    driver = package.driver
+    if driver is None:
+        return
+    if driver.kconfig is not None and driver.kconfig not in names:
+        raise PackageError(f"{driver.kconfig} is missing from the archive")
+    if driver.module is not None and f"{driver.module.rstrip('/')}/Kbuild" not in names:
+        raise PackageError(f"{driver.module} must contain Kbuild")
+
+
+def _entry_name(name: str) -> str:
+    while name.startswith("./"):
+        name = name[2:]
+    return name
+
+
+def _manifest_entry(archive: zipfile.ZipFile) -> zipfile.ZipInfo:
+    for info in archive.infolist():
+        if _entry_name(info.filename) == "device.yaml" and not info.filename.endswith("/"):
+            return info
+    raise PackageError("device.yaml must be at the root of the archive")
 
 
 def _parse_bus(data: Mapping[str, Any]) -> Bus | None:

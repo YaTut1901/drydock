@@ -110,6 +110,24 @@ def test_s3_rejects_entries_that_escape_the_archive(tmp_path: Path):
     assert not (tmp_path / "outside").exists()
 
 
+def test_s6_driver_files_must_be_in_the_archive(tmp_path: Path):
+    missing_kconfig = dict(MINIMAL)
+    del missing_kconfig["driver/kconfig"]
+    without_kbuild = dict(MINIMAL)
+    without_kbuild["device.yaml"] = MINIMAL["device.yaml"].replace(
+        b"kconfig: driver/kconfig\n",
+        b"module: driver/module\n",
+    )
+    del without_kbuild["driver/module/Kbuild"]
+    without_kbuild["driver/module/chip.c"] = b"int probe(void) { return 0; }\n"
+
+    for files in (missing_kconfig, without_kbuild):
+        archive = tmp_path / "broken.ddpkg"
+        write_archive(archive, files)
+        with pytest.raises(PackageError):
+            load_package(archive)
+
+
 def test_s5_overlapping_regions_are_not_unpacked(tmp_path: Path):
     cache = tmp_path / "cache"
     archive = tmp_path / "sample-1.0.0.ddpkg"

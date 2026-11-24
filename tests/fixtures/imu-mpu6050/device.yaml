@@ -1,0 +1,31 @@
+apiVersion: drydock.dev/v1
+kind: Device
+name: imu-mpu6050
+version: 1.0.0
+description: MPU-6050 gyroscope over I2C
+
+bus:
+  type: i2c
+  addresses: [0x68, 0x69]
+  default_address: 0x68
+
+registers:
+  size: 256
+  reset:
+    0x75: 0x68
+  regions:
+    - range: [0x43, 0x48]
+      owner: scene
+    - range: [0x75, 0x75]
+      owner: const
+
+scene:
+  module: imu_mpu6050
+  values:
+    link: base_link
+    publish_hz: 100
+  ports: {}
+
+driver:
+  kconfig: driver/kconfig
+  i2c_name: mpu6050
