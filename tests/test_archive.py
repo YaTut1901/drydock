@@ -1,11 +1,13 @@
-"""Archive-level checks for opening a device package."""
+"""Archive-level checks for opening and unpacking a device package."""
 
+import stat
+import zipfile
 from pathlib import Path
 
 import pytest
 
 from drydock.errors import PackageError
-from drydock.package import load_package
+from drydock.package import load_package, unpack_package
 from tests.helpers import write_archive
 
 MANIFEST = b"""\
@@ -50,3 +52,95 @@ def test_s2_rejects_archives_that_are_not_device_packages(tmp_path: Path):
     write_archive(missing, {"README.md": b"no manifest\n"})
     with pytest.raises(PackageError):
         load_package(missing)
+
+
+MINIMAL = {
+    "device.yaml": b"""\
+apiVersion: drydock.dev/v1
+kind: Device
+name: sample
+version: 1.0.0
+bus:
+  type: i2c
+  addresses: [0x68]
+  default_address: 0x68
+registers:
+  size: 16
+scene:
+  module: sample
+driver:
+  kconfig: driver/kconfig
+  i2c_name: sample
+""",
+    "scene/sample.py": b"",
+    "driver/kconfig": b"CONFIG_SAMPLE=y\n",
+    "driver/module/Kbuild": b"",
+}
+
+
+def test_s1_unpacks_minimal_bus_package_byte_for_byte(tmp_path: Path):
+    archive = tmp_path / "sample-1.0.0.ddpkg"
+    write_archive(archive, MINIMAL)
+    cache = tmp_path / "cache"
+
+    unpack_package(archive, cache_root=cache)
+
+    unpacked = cache / "packages" / "sample-1.0.0"
+    for name, content in MINIMAL.items():
+        assert (unpacked / name).read_bytes() == content
+
+
+def test_s3_rejects_entries_that_escape_the_archive(tmp_path: Path):
+    cache = tmp_path / "cache"
+    outside = tmp_path / "outside-target"
+
+    traversal = tmp_path / "traversal.ddpkg"
+    _write_named(traversal, "../outside", b"escaped\n")
+    absolute = tmp_path / "absolute.ddpkg"
+    _write_named(absolute, "/etc/passwd", b"nope\n")
+    linked = tmp_path / "linked.ddpkg"
+    _write_symlink(linked, "scene/escape", str(outside))
+
+    for archive in (traversal, absolute, linked):
+        with pytest.raises(PackageError):
+            unpack_package(archive, cache_root=cache)
+
+    assert not (cache / "packages" / "sample-1.0.0").exists()
+    assert not outside.exists()
+    assert not (tmp_path / "outside").exists()
+
+
+def test_s4_replaces_cached_package_with_the_same_name(tmp_path: Path):
+    cache = tmp_path / "cache"
+    first = dict(MINIMAL)
+    first["old.txt"] = b"old\n"
+    second = dict(MINIMAL)
+    second["new.txt"] = b"new\n"
+    first_archive = tmp_path / "first.ddpkg"
+    second_archive = tmp_path / "second.ddpkg"
+    write_archive(first_archive, first)
+    write_archive(second_archive, second)
+
+    unpack_package(first_archive, cache_root=cache)
+    unpack_package(second_archive, cache_root=cache)
+
+    unpacked = cache / "packages" / "sample-1.0.0"
+    names = {path.relative_to(unpacked).as_posix() for path in unpacked.rglob("*") if path.is_file()}
+    assert names == set(second)
+    assert not (unpacked / "old.txt").exists()
+    assert (unpacked / "new.txt").read_bytes() == b"new\n"
+
+
+def _write_named(path: Path, entry: str, content: bytes) -> None:
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("device.yaml", MANIFEST)
+        archive.writestr(zipfile.ZipInfo(entry), content)
+
+
+def _write_symlink(path: Path, entry: str, target: str) -> None:
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("device.yaml", MANIFEST)
+        info = zipfile.ZipInfo(entry)
+        info.create_system = 3
+        info.external_attr = (stat.S_IFLNK | 0o777) << 16
+        archive.writestr(info, target.encode("utf-8"))
