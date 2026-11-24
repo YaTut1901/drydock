@@ -1,0 +1,32 @@
+apiVersion: drydock.dev/v1
+kind: Device
+name: camera-i2c
+version: 1.0.0
+description: OV5640 sensor controlled over I2C, frames delivered as a video stream
+
+bus:
+  type: i2c
+  addresses: [0x3c]
+  default_address: 0x3c
+
+registers:
+  size: 256
+  regions:
+    - range: [0x30, 0x3F]
+      owner: guest
+      forward: true
+
+scene:
+  module: camera_i2c
+
+stream:
+  type: video/capture
+  format:
+    pixel: rgb8
+    width: 640
+    height: 480
+    fps: 30
+
+driver:
+  kconfig: driver/kconfig
+  i2c_name: ov5640

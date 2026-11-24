@@ -1,0 +1,16 @@
+apiVersion: drydock.dev/v1
+kind: Device
+name: camera
+version: 1.0.0
+description: RGB camera frame published to the guest
+
+scene:
+  module: camera
+
+stream:
+  type: video/capture
+  format:
+    pixel: rgb8
+    width: 640
+    height: 480
+    fps: 30

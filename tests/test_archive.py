@@ -18,6 +18,13 @@ version: 1.0.0
 description: A sample device
 scene:
   module: sample
+stream:
+  type: video/capture
+  format:
+    pixel: rgb8
+    width: 640
+    height: 480
+    fps: 30
 """
 
 
@@ -134,6 +141,36 @@ def test_s6_declared_files_must_be_in_the_archive(tmp_path: Path):
         write_archive(archive, files)
         with pytest.raises(PackageError):
             load_package(archive)
+
+
+def test_s7_stream_only_package_unpacks_without_a_driver(tmp_path: Path):
+    files = {
+        "device.yaml": b"""\
+apiVersion: drydock.dev/v1
+kind: Device
+name: camera
+version: 1.0.0
+scene:
+  module: camera
+stream:
+  type: video/capture
+  format:
+    pixel: rgb8
+    width: 640
+    height: 480
+    fps: 30
+""",
+        "scene/camera.py": b"",
+    }
+    archive = tmp_path / "camera-1.0.0.ddpkg"
+    write_archive(archive, files)
+    cache = tmp_path / "cache"
+
+    unpack_package(archive, cache_root=cache)
+
+    unpacked = cache / "packages" / "camera-1.0.0"
+    assert (unpacked / "scene" / "camera.py").read_bytes() == b""
+    assert not (unpacked / "driver").exists()
 
 
 def test_s5_overlapping_regions_are_not_unpacked(tmp_path: Path):

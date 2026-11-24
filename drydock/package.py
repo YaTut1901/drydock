@@ -78,10 +78,17 @@ class Scene:
 
 
 @dataclass(frozen=True)
+class Stream:
+    """Large-data plane. ``format`` is checked for the types this spec defines."""
+
+    type: str
+    format: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class DevicePackage:
     """The parts of a device package other drydock code can rely on.
 
-    Later stories fill in the stream.
     """
 
     api_version: str
@@ -92,6 +99,7 @@ class DevicePackage:
     scene: Scene
     bus: Bus | None = None
     driver: Driver | None = None
+    stream: Stream | None = None
 
 
 def validate_manifest(data: Mapping[str, Any]) -> DevicePackage:
@@ -113,6 +121,12 @@ def validate_manifest(data: Mapping[str, Any]) -> DevicePackage:
         raise PackageError(f"version {version!r} is not a semantic version")
     description = _optional_string(data, "description")
     bus = _parse_bus(data)
+    stream = _parse_stream(data)
+    driver = _parse_driver(data, required=bus is not None)
+    if bus is None and stream is None:
+        raise PackageError("a package needs a bus, a stream, or both")
+    if bus is None and driver is not None:
+        raise PackageError("a stream-only package must not declare a driver")
     return DevicePackage(
         api_version=api_version,
         kind=kind,
@@ -121,7 +135,8 @@ def validate_manifest(data: Mapping[str, Any]) -> DevicePackage:
         description=description,
         scene=_parse_scene(data),
         bus=bus,
-        driver=_parse_driver(data, required=bus is not None),
+        driver=driver,
+        stream=stream,
     )
 
 
@@ -405,6 +420,48 @@ def _manifest_entry(archive: zipfile.ZipFile) -> zipfile.ZipInfo:
         if _entry_name(info.filename) == "device.yaml" and not info.filename.endswith("/"):
             return info
     raise PackageError("device.yaml must be at the root of the archive")
+
+
+_VIDEO_PIXELS = frozenset({"rgb8", "yuyv", "grey"})
+_AUDIO_TYPES = frozenset({"audio/capture", "audio/playback"})
+
+
+def _parse_stream(data: Mapping[str, Any]) -> Stream | None:
+    if "stream" not in data or data["stream"] is None:
+        return None
+    stream = data["stream"]
+    if not isinstance(stream, Mapping):
+        raise PackageError("stream must be a mapping")
+    stream_type = stream.get("type")
+    fmt = stream.get("format")
+    if not isinstance(stream_type, str) or stream_type == "" or not isinstance(fmt, Mapping):
+        raise PackageError("stream type and format are required")
+    if stream_type == "video/capture":
+        _check_video_format(fmt)
+    elif stream_type in _AUDIO_TYPES:
+        _check_audio_format(fmt)
+    return Stream(stream_type, dict(fmt))
+
+
+def _check_video_format(fmt: Mapping[str, Any]) -> None:
+    if fmt.get("pixel") not in _VIDEO_PIXELS:
+        raise PackageError("video pixel format must be rgb8, yuyv, or grey")
+    for field in ("width", "height", "fps"):
+        _positive_int(fmt.get(field), f"video {field}")
+
+
+def _check_audio_format(fmt: Mapping[str, Any]) -> None:
+    for field in ("rate", "channels", "period_ms"):
+        _positive_int(fmt.get(field), f"audio {field}")
+    if "sample" not in fmt:
+        raise PackageError("audio sample is required")
+    if fmt.get("sample") != "s16le":
+        raise PackageError("audio sample format must be s16le")
+
+
+def _positive_int(value: Any, label: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise PackageError(f"{label} must be a positive integer")
 
 
 def _parse_bus(data: Mapping[str, Any]) -> Bus | None:

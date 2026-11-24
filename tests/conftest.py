@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+
 import pytest
 
 
@@ -13,6 +15,10 @@ def valid_manifest() -> dict:
         "version": "1.0.0",
         "description": "A sample device",
         "scene": {"module": "sample"},
+        "stream": {
+            "type": "video/capture",
+            "format": {"pixel": "rgb8", "width": 640, "height": 480, "fps": 30},
+        },
     }
 
 
@@ -23,6 +29,7 @@ def manifest() -> dict:
 
 @pytest.fixture
 def bus_manifest(manifest: dict) -> dict:
+    manifest = copy.deepcopy(manifest)
     manifest["bus"] = {
         "type": "i2c",
         "addresses": [0x68, 0x69],

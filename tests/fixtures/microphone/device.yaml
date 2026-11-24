@@ -1,0 +1,16 @@
+apiVersion: drydock.dev/v1
+kind: Device
+name: microphone
+version: 1.0.0
+description: PCM capture from the simulated microphone
+
+scene:
+  module: microphone
+
+stream:
+  type: audio/capture
+  format:
+    rate: 48000
+    channels: 1
+    sample: s16le
+    period_ms: 20

@@ -12,6 +12,10 @@ FIXTURES = Path(__file__).parent / "fixtures"
 IMU = FIXTURES / "imu-mpu6050"
 AIRFRAME = FIXTURES / "airframe"
 MOTOR = FIXTURES / "motor"
+CAMERA = FIXTURES / "camera"
+MICROPHONE = FIXTURES / "microphone"
+CAMERA_I2C = FIXTURES / "camera-i2c"
+REAL_PACKAGES = (IMU, AIRFRAME, MOTOR, CAMERA, MICROPHONE, CAMERA_I2C)
 DRYDOCK = Path(sys.executable).parent / "drydock"
 PROTOS = Path("/usr/share/gz/gz-msgs10/protos")
 
@@ -97,7 +101,7 @@ def test_r6_port_messages_match_installed_gz_msgs(tmp_path: Path):
             if stripped.startswith("message "):
                 installed.add(f"gz.msgs.{stripped.split()[1]}")
 
-    for source in (IMU, AIRFRAME, MOTOR):
+    for source in REAL_PACKAGES:
         archive = tmp_path / f"{source.name}.ddpkg"
         _zip(source, archive)
         for port in load_package(archive).scene.ports:
@@ -113,3 +117,73 @@ def test_r6_port_messages_match_installed_gz_msgs(tmp_path: Path):
     home.mkdir()
     built = _build(archive, home)
     assert built.returncode != 0
+
+
+def test_r4_camera_and_microphone_are_stream_only(tmp_path: Path):
+    camera = tmp_path / "camera-1.0.0.ddpkg"
+    microphone = tmp_path / "microphone-1.0.0.ddpkg"
+    _zip(CAMERA, camera)
+    _zip(MICROPHONE, microphone)
+    home = tmp_path / "home"
+    home.mkdir()
+    for archive in (camera, microphone):
+        built = _build(archive, home)
+        assert built.returncode == 0, built.stderr
+
+    camera_package = load_package(camera)
+    assert camera_package.bus is None
+    assert camera_package.driver is None
+    assert camera_package.stream.type == "video/capture"
+    assert camera_package.stream.format == {
+        "pixel": "rgb8",
+        "width": 640,
+        "height": 480,
+        "fps": 30,
+    }
+
+    microphone_package = load_package(microphone)
+    assert microphone_package.stream.type == "audio/capture"
+    assert microphone_package.stream.format == {
+        "rate": 48000,
+        "channels": 1,
+        "sample": "s16le",
+        "period_ms": 20,
+    }
+
+
+def test_r5_camera_keeps_i2c_control_beside_the_stream(tmp_path: Path):
+    archive = tmp_path / "camera-i2c-1.0.0.ddpkg"
+    _zip(CAMERA_I2C, archive)
+    home = tmp_path / "home"
+    home.mkdir()
+    built = _build(archive, home)
+    assert built.returncode == 0, built.stderr
+
+    package = load_package(archive)
+    assert package.bus.addresses == (0x3C,)
+    assert package.driver.i2c_name == "ov5640"
+    assert package.stream.type == "video/capture"
+    assert package.stream.format["pixel"] == "rgb8"
+
+
+def test_r7_unpacked_packages_match_their_sources(tmp_path: Path):
+    for source in REAL_PACKAGES:
+        archive = tmp_path / f"{source.name}.ddpkg"
+        _zip(source, archive)
+        home = tmp_path / source.name
+        home.mkdir()
+        built = _build(archive, home)
+        assert built.returncode == 0, built.stderr
+        package = load_package(archive)
+        unpacked = home / ".cache/drydock/packages" / f"{package.name}-{package.version}"
+        expected = {
+            path.relative_to(source).as_posix(): path.read_bytes()
+            for path in source.rglob("*")
+            if path.is_file()
+        }
+        actual = {
+            path.relative_to(unpacked).as_posix(): path.read_bytes()
+            for path in unpacked.rglob("*")
+            if path.is_file()
+        }
+        assert actual == expected

@@ -276,6 +276,101 @@ def test_u18_scene_module_stays_inside(manifest):
         validate_manifest(broken)
 
 
+def test_u3_a_package_needs_a_bus_or_a_stream(manifest, bus_manifest):
+    assert validate_manifest(manifest).stream.type == "video/capture"
+    assert validate_manifest(manifest).bus is None
+
+    bus_only = dict(manifest)
+    del bus_only["stream"]
+    bus_only["bus"] = {"type": "i2c", "addresses": [0x68], "default_address": 0x68}
+    bus_only["registers"] = {"size": 16}
+    bus_only["driver"] = {"kconfig": "driver/kconfig", "i2c_name": "sample"}
+    assert validate_manifest(bus_only).bus.type == "i2c"
+    assert validate_manifest(bus_only).stream is None
+
+    both = validate_manifest(bus_manifest)
+    assert both.bus is not None and both.stream is not None
+
+    neither = dict(manifest)
+    del neither["stream"]
+    with pytest.raises(PackageError):
+        validate_manifest(neither)
+
+
+def test_u13_video_capture_format(manifest):
+    for pixel in ("rgb8", "yuyv", "grey"):
+        data = dict(manifest)
+        data["stream"] = {
+            "type": "video/capture",
+            "format": {"pixel": pixel, "width": 640, "height": 480, "fps": 30},
+        }
+        assert validate_manifest(data).stream.format["pixel"] == pixel
+
+    bad_pixel = dict(manifest)
+    bad_pixel["stream"] = {
+        "type": "video/capture",
+        "format": {"pixel": "bayer", "width": 640, "height": 480, "fps": 30},
+    }
+    with pytest.raises(PackageError):
+        validate_manifest(bad_pixel)
+
+    for field in ("pixel", "width", "height", "fps"):
+        fmt = {"pixel": "rgb8", "width": 640, "height": 480, "fps": 30}
+        del fmt[field]
+        broken = dict(manifest)
+        broken["stream"] = {"type": "video/capture", "format": fmt}
+        with pytest.raises(PackageError):
+            validate_manifest(broken)
+
+
+def test_u14_audio_format(manifest):
+    for stream_type in ("audio/capture", "audio/playback"):
+        data = dict(manifest)
+        data["stream"] = {
+            "type": stream_type,
+            "format": {"rate": 48000, "channels": 1, "sample": "s16le", "period_ms": 20},
+        }
+        assert validate_manifest(data).stream.type == stream_type
+
+    for field in ("rate", "channels", "sample", "period_ms"):
+        fmt = {"rate": 48000, "channels": 1, "sample": "s16le", "period_ms": 20}
+        del fmt[field]
+        broken = dict(manifest)
+        broken["stream"] = {"type": "audio/capture", "format": fmt}
+        with pytest.raises(PackageError):
+            validate_manifest(broken)
+
+
+def test_u15_unknown_stream_type_is_not_checked_here(manifest):
+    data = dict(manifest)
+    data["stream"] = {"type": "lidar/scan", "format": {"beams": 32}}
+    package = validate_manifest(data)
+    assert package.stream.type == "lidar/scan"
+    assert package.stream.format == {"beams": 32}
+
+
+def test_u16_stream_and_bus_combinations(manifest, bus_manifest):
+    with_driver = dict(manifest)
+    with_driver["driver"] = {"kconfig": "driver/kconfig", "i2c_name": "sample"}
+    with pytest.raises(PackageError):
+        validate_manifest(with_driver)
+
+    bad_bus = dict(manifest)
+    bad_bus["bus"] = {"type": "spi", "addresses": [0x68], "default_address": 0x68}
+    bad_bus["registers"] = {"size": 16}
+    bad_bus["driver"] = {"kconfig": "driver/kconfig", "i2c_name": "sample"}
+    with pytest.raises(PackageError):
+        validate_manifest(bad_bus)
+
+    bad_stream = dict(bus_manifest)
+    bad_stream["stream"] = {
+        "type": "video/capture",
+        "format": {"pixel": "bayer", "width": 640, "height": 480, "fps": 30},
+    }
+    with pytest.raises(PackageError):
+        validate_manifest(bad_stream)
+
+
 def test_u17_archive_entry_names_stay_inside():
     assert entry_name_is_inside("scene/a.py")
     assert entry_name_is_inside("driver/module/Kbuild")
