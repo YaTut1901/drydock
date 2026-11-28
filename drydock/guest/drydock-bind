@@ -1,0 +1,91 @@
+#!/bin/sh
+# Bind the chips listed in /etc/drydock/devices to the virtio I2C adapter.
+# A failed line is reported before the first write. Defaults are overridable
+# so tests can point at a fake sysfs.
+
+set -eu
+trap '' PIPE
+
+devices=${DRYDOCK_DEVICES:-/etc/drydock/devices}
+sysfs=${DRYDOCK_SYSFS:-/sys}
+
+fail() {
+    printf 'error: %s\n' "$1" >&2
+    exit 1
+}
+
+if [ ! -f "$devices" ]; then
+    exit 0
+fi
+
+names=""
+addrs=""
+while IFS= read -r line || [ -n "$line" ]; do
+    trimmed=$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    if [ -z "$trimmed" ]; then
+        continue
+    fi
+    case $trimmed in
+        *" "*) ;;
+        *) fail "device line '$trimmed'" ;;
+    esac
+    name=${trimmed%% *}
+    rest=${trimmed#* }
+    case $rest in
+        *" "*) fail "device line '$trimmed'" ;;
+    esac
+    address=$rest
+    case $name in
+        [A-Za-z]*) ;;
+        *) fail "device name '$name'" ;;
+    esac
+    case $name in
+        *[!A-Za-z0-9_-]*) fail "device name '$name'" ;;
+    esac
+    if [ "${#name}" -gt 19 ]; then
+        fail "device name '$name'"
+    fi
+    lower=$(printf '%s' "$address" | tr 'ABCDEFX' 'abcdefx')
+    case $lower in
+        0x[0-7][0-9a-f]) ;;
+        *) fail "address '$address'" ;;
+    esac
+    existing=" $addrs "
+    case $existing in
+        *" $lower "*) fail "address $lower is repeated" ;;
+    esac
+    names="$names $name"
+    addrs="$addrs $lower"
+done < "$devices"
+
+if [ -z "$addrs" ]; then
+    exit 0
+fi
+
+adapter=""
+count=0
+for dir in "$sysfs"/class/i2c-adapter/i2c-*; do
+    if [ ! -f "$dir/name" ]; then
+        continue
+    fi
+    adapter_name=$(tr -d '\n' < "$dir/name")
+    if [ "$adapter_name" = "Virtio I2C Adapter" ]; then
+        count=$((count + 1))
+        adapter=$dir
+    fi
+done
+if [ "$count" -ne 1 ]; then
+    fail "expected one Virtio I2C Adapter, found $count"
+fi
+
+# Each line is its own write. A failed open or write stops the service and
+# leaves the lines already written.
+# shellcheck disable=SC2086
+set -- $names
+for address in $addrs; do
+    name=$1
+    shift
+    if ! printf '%s %s\n' "$name" "$address" >"$adapter/new_device"; then
+        fail "could not write $name $address"
+    fi
+done

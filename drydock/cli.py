@@ -6,9 +6,11 @@ import argparse
 import sys
 from pathlib import Path
 
+from drydock.build import build_vessel
 from drydock.errors import PackageError
-from drydock.package import unpack_package
+from drydock.package import default_cache_root, unpack_package
 from drydock.registry import select
+from drydock.vessel import load_vessel
 
 
 class PackageArchive:
@@ -17,28 +19,42 @@ class PackageArchive:
     def matches(self, path: Path) -> bool:
         return path.suffix == ".ddpkg"
 
-    def run(self, path: Path) -> str:
+    def run(self, path: Path) -> str | None:
         package = unpack_package(path)
         return f"{package.name} {package.version}"
 
 
-BUILD_TARGETS = (PackageArchive(),)
+class VesselConfig:
+    """``drydock build`` target for a vessel config. Prints the image directory itself."""
+
+    def matches(self, path: Path) -> bool:
+        return path.suffix in {".yaml", ".yml"}
+
+    def run(self, path: Path) -> str | None:
+        cache = default_cache_root()
+        build_vessel(load_vessel(path, cache), cache)
+        return None
+
+
+BUILD_TARGETS = (PackageArchive(), VesselConfig())
 
 
 class Build:
-    """Check a package archive and unpack it. Vessel and session configs join the target registry."""
+    """Check a package archive, or build the image for a vessel config."""
 
     name = "build"
 
     def add_parser(self, subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-        parser = subparsers.add_parser("build", help="check a .ddpkg archive and unpack it into the cache")
-        parser.add_argument("path", help="path to a .ddpkg archive")
+        parser = subparsers.add_parser("build", help="check a .ddpkg archive, or build a vessel image")
+        parser.add_argument("path", help="path to a .ddpkg archive or a vessel config")
         parser.set_defaults(handler=self)
 
     def run(self, args: argparse.Namespace) -> int:
         path = Path(args.path)
         target = select(BUILD_TARGETS, path, "build target")
-        print(target.run(path))
+        produced = target.run(path)
+        if produced is not None:
+            print(produced)
         return 0
 
 

@@ -1,0 +1,48 @@
+#!/bin/sh
+# Mount the program squashfs and run the command from the fw_cfg record.
+# No record means this vessel has no central program: exit without mounting.
+# A bad record is rejected before the first mount.
+
+set -eu
+
+fw=${DRYDOCK_FW_CFG:-/sys/firmware/qemu_fw_cfg}
+record=$fw/by_name/opt/drydock/program/raw
+target=/run/drydock/program
+
+fail() {
+    printf 'error: %s\n' "$1" >&2
+    exit 1
+}
+
+if [ ! -e "$record" ]; then
+    exit 0
+fi
+
+set --
+while IFS= read -r line || [ -n "$line" ]; do
+    set -- "$@" "$line"
+done < "$record"
+
+if [ "$#" -eq 0 ] || [ -z "$1" ]; then
+    fail "program record is empty"
+fi
+case $1 in
+    /*) ;;
+    *) fail "exec '$1' is not an absolute path" ;;
+esac
+command=$1
+shift
+
+mkdir -p "$target"
+if ! mount -t squashfs -o ro /dev/vdb "$target"; then
+    fail "could not mount /dev/vdb"
+fi
+for dir in dev proc sys; do
+    if ! mount --bind "/$dir" "$target/$dir"; then
+        fail "could not mount /$dir into the program"
+    fi
+done
+
+code=0
+chroot "$target" "$command" "$@" || code=$?
+printf 'drydock: program exited with %s\n' "$code"

@@ -91,6 +91,65 @@ class Stream:
 
 
 @dataclass(frozen=True)
+class DeviceInstance:
+    """One package attached to a vessel.
+
+    ``values`` are the package defaults with the instance overrides merged in.
+    ``ports`` binds each declared port name to a relative topic.
+    """
+
+    id: str
+    package: DevicePackage
+    address: int | None
+    values: dict[str, Any]
+    ports: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
+class GuestOs:
+    """Guest operating system described in the vessel config, with defaults filled in."""
+
+    type: str
+    version: str
+    arch: str
+    kernel: str
+    hostname: str
+    rootfs_size: str
+    extra: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
+class GuestQemu:
+    """The part of the QEMU command the vessel author chooses."""
+
+    machine: str
+    cpu: str
+    cpus: int
+    memory_mb: int
+
+
+@dataclass(frozen=True)
+class Program:
+    """Central process. ``image`` is the path as written in the config."""
+
+    image: str
+    exec: str
+    args: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Vessel:
+    """A checked vessel config."""
+
+    api_version: str
+    kind: str
+    os: GuestOs
+    qemu: GuestQemu
+    program: Program | None
+    instances: tuple[DeviceInstance, ...]
+
+
+@dataclass(frozen=True)
 class DevicePackage:
     """The parts of a device package other drydock code can rely on."""
 

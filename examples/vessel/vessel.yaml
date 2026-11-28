@@ -1,0 +1,23 @@
+apiVersion: drydock.dev/v1
+kind: Vessel
+guest:
+  os:
+    type: buildroot
+    version: "2026.08"
+    arch: aarch64
+    kernel: 6.18.7
+    hostname: drone
+    rootfs_size: 256M
+  qemu:
+    machine: virt
+    cpu: cortex-a53
+    cpus: 2
+    memory_mb: 512
+devices:
+  - id: imu0
+    package: packages/imu-mpu6050.ddpkg
+    address: 0x68
+    values:
+      publish_hz: 100
+  - id: airframe0
+    package: packages/airframe.ddpkg

@@ -210,6 +210,42 @@ def _kernel_range(value: Any) -> str:
     return value
 
 
+def kernel_matches(version: str, spec: str) -> bool:
+    """True when a ``major.minor.patch`` kernel satisfies a ``driver.kernel`` range."""
+
+    got = _version_tuple(version)
+    for part in spec.split(","):
+        part = part.strip()
+        if part == "":
+            continue
+        for operator in (">=", "<=", "==", ">", "<", "="):
+            if part.startswith(operator):
+                want = _version_tuple(part[len(operator):].strip())
+                if not _compare(got, operator, want):
+                    return False
+                break
+    return True
+
+
+def _version_tuple(value: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in value.split("."))
+
+
+def _compare(got: tuple[int, ...], operator: str, want: tuple[int, ...]) -> bool:
+    width = max(len(got), len(want))
+    left = got + (0,) * (width - len(got))
+    right = want + (0,) * (width - len(want))
+    if operator in ("==", "="):
+        return left == right
+    if operator == ">=":
+        return left >= right
+    if operator == "<=":
+        return left <= right
+    if operator == ">":
+        return left > right
+    return left < right
+
+
 def _require_string(data: Mapping[str, Any], field: str) -> str:
     if field not in data or data[field] is None:
         raise PackageError(f"{field} is required")
