@@ -1,71 +1,71 @@
 ![Drydock](docs/logo.jpg)
 
-## Ціль
+## Goal
 
-Drydock — док, у якому збирають, споряджають і випробовують автономний або напівавтономний апарат, перш ніж він вийде у флот.
+Drydock is the dock where an autonomous or semiautonomous vessel is built, fitted, and trialed before it joins the fleet.
 
-Апарат тут — ціла машина: тіло у сцені, пристрої на борту і програма, яка ними керує. У симуляції ця програма працює з тими самими пристроями, з якими працюватиме на платі. Світ навколо можна замінити. Склад апарата лишається його власним.
+A vessel here is a whole machine: a body in the scene, the devices on board, and the program that drives them. In simulation that program uses the same devices it will use on a board. The world around it can be swapped. The vessel keeps its own makeup.
 
-Drydock веде цей шлях від опису пристрою до запущеної сцени: збирає систему, у якій живуть драйвери, ставить апарат у світ і з'єднує те, що відбувається з тілом, із тим, що читає програма.
+Drydock carries that path from a device description to a running scene: it builds the system the drivers live in, places the vessel in a world, and connects what the body does with what the program reads.
 
-## Задачі
+## Tasks
 
-- **Пристрій описується один раз.** Пакет пристрою містить усе, щоб чіп існував і у сцені, і в системі апарата. Той самий пакет ставиться на різні апарати.
-- **Апарат описується окремо від світу.** Конфіг апарата називає тіло, пристрої, систему, на якій працюють драйвери, і програму. Світ, у який апарат поставлять, у цьому описі відсутній.
-- **Програма їде своїм образом.** Бібліотеки й інтерпретатор лежать в образі програми, тож на симуляції і на платі стартує один і той самий образ.
-- **Сцена і борт бачать одні й ті самі дані.** Рух тіла у світі доходить до пристроїв програми. Команди програми повертаються в рух тіла.
-- **Док тримає флот.** Кілька апаратів в одному світі, кілька світів поруч, старт і зупинка з одного місця.
+- **A device is described once.** A device package holds everything the chip needs in the scene and in the vessel's system. The same package goes on different vessels.
+- **A vessel is described apart from its world.** The vessel config names the body, the devices, the system the drivers run on, and the program. The world it will be placed in comes from the session.
+- **The program travels in its own image.** Libraries and the interpreter live in the program image, so simulation and the board start the same image.
+- **The scene and the board see the same data.** Motion of the body reaches the program's devices. Commands from the program come back as motion of the body.
+- **The dock holds a fleet.** Several vessels in one world, several worlds side by side, start and stop from one place.
 
-## З чого це складається
+## What it is made of
 
-Три речі, від меншої до більшої.
+Three things, from the smaller to the larger.
 
-**Пакет пристрою** — один чіп. У ньому є сторона сцени, карта регістрів і драйвер для гостя. Сенсор читає стан тіла. Актуатор приймає запис програми і віддає команду тілу. Камера і мікрофон описуються тим самим пакетом: кадр і звук ідуть потоком, а регістри лишаються для керування чіпом.
+**A device package** is one chip. It carries the scene side, the register map, and the driver for the guest. A sensor reads the state of the body. An actuator takes a write from the program and hands a command to the body. A camera and a microphone use the same kind of package: the frame and the sound travel as a stream, and the registers stay for controlling the chip.
 
-**Апарат** — тіло, набір пакетів, гостьова система і програма. Гостьова система потрібна симуляції: на ній піднімаються драйвери і стартує програма. На платі працює система плати, а програма лишається тією самою.
+**A vessel** is a body, a set of packages, a guest system, and a program. The guest system exists for the simulation: the drivers come up on it, and the program starts there. On a board the board's own system runs, and the program stays the same.
 
-**Сесія** — світ і апарати в ньому. Світ задає оточення: землю, воду, вітер, перешкоди. Тіло приносить сам апарат, тож його можна поставити в інший світ або кілька разів в один.
+**A session** is a world and the vessels in it. The world sets the surroundings: ground, water, wind, obstacles. The body comes with the vessel, so the same vessel can be placed in another world, or several times in one.
 
-До такого випробування веде специфікація. Знімки нижче зняті на цьому шляху: світ із тілом апарата і показники, які гість читає, поки тіло рухається.
-
-<p align="center">
-  <img src="docs/scene.png" alt="Світ у Gazebo з тілом дрона" width="720">
-</p>
-
-Вікно Gazebo з тілом дрона у світі. Перший апарат, під який зібраний приклад, — дрон. Сесія має відкривати таке вікно і ставити в нього апарати з конфігу.
+The specification leads to this trial. The pictures below were taken along that path: a world with the vessel's body, and the readings the guest takes while the body moves.
 
 <p align="center">
-  <img src="docs/sensors-log.png" alt="Показники гіроскопа і обертів гвинтів" width="720">
+  <img src="docs/scene.png" alt="Gazebo world with the drone body" width="720">
 </p>
 
-Той самий політ зсередини гостя: гіроскоп і оберти гвинтів змінюються разом із тілом у сцені. Коли сесія з'єднає сцену з бортом, ці показники читатиме програма апарата зі своїх пристроїв.
+A Gazebo window with the drone's body in the world. The first vessel the example is built for is a drone. A session opens a window like this and places the vessels from the config into it.
 
-## Що вже працює
+<p align="center">
+  <img src="docs/sensors-log.png" alt="Gyroscope and propeller readings" width="720">
+</p>
 
-Зараз drydock перевіряє пакети і збирає образ апарата. Запускає сесію наступний крок.
+The same flight from inside the guest: the gyroscope and the propeller speeds change with the body in the scene. Once a session connects the scene to the board, the vessel's program reads these readings from its devices.
 
-`drydock build` на пакеті пристрою перевіряє архів і розкладає його в кеш. Помилку в описі пристрою видно до збірки апарата.
+## What works now
 
-`drydock build` на конфігу апарата збирає гостьову систему і кладе готовий образ у кеш: ядро і диск. Збірка йде через Buildroot, архітектура гостя — aarch64, запуск передбачений у QEMU. В образ входять драйвери пакетів і дві служби drydock. Одна створює пристрої на шині, щоб до них прив'язалися драйвери. Друга монтує образ програми і запускає її. Програма бачить пристрої гостя, бо працює з його ядром.
+Drydock checks packages and builds a vessel image. Starting a session is the next step.
 
-Однаковий опис системи збирається один раз і далі береться з кешу. Зміна набору пристроїв перезбирає лише те, що від них залежить. Зміна програми, її аргументів чи параметрів запуску образ не перезбирає.
+`drydock build` on a device package checks the archive and unpacks it into the cache. A mistake in the device description shows up before the vessel is built.
 
-Приклад апарата лежить у `examples/vessel`: дрон із гіроскопом MPU-6050 і контролером рами.
+`drydock build` on a vessel config builds the guest system and puts the finished image in the cache: a kernel and a disk. The build uses Buildroot, the guest architecture is aarch64, and the launch is meant for QEMU. The image contains the package drivers and two drydock services. One creates the devices on the bus so the drivers attach. The other mounts the program image and starts it. The program sees the guest's devices because it runs on the guest kernel.
 
-Потік камери чи звуку пакет уже вміє описати. Підключення такого пакета до апарата з'явиться разом із сесією, коли гість отримає камеру і звукову карту.
+The same system description is built once and then taken from the cache. A change in the set of devices rebuilds only what depends on them. A change in the program, its arguments, or the launch settings leaves the image as it is.
 
-## Що далі
+The example vessel is in `examples/vessel`: a drone with an MPU-6050 gyroscope and an airframe controller.
 
-Далі за специфікацією док починає тримати запущені сесії. Саме тоді сцена на знімку вище оживає, а показники в гості починають іти за тілом.
+A package can already describe a camera or audio stream. Attaching such a package to a vessel arrives with the session, when the guest gains a camera and a sound card.
 
-**Сесія.** Конфіг сесії називає світ і апарати з їхніми місцями. `drydock up` відкриває світ у Gazebo і піднімає по одній машині на апарат. `drydock down` зупиняє сесію. `drydock ps` показує, що зараз запущено. Перший режим — вікно зі сценою.
+## What comes next
 
-**Зв'язок сцени і борта.** Компонент пакета у сцені читає тіло і віддає драйверу гостя ті байти, які той читав би з чіпа на платі. Запис програми в регістри актуатора повертається в сцену, і код тіла його виконує.
+From here the specification has the dock hold running sessions. That is when the scene in the picture above comes alive, and the readings inside the guest follow the body.
 
-**Док.** Постійний процес тримає спільне для всіх сесій: міст між сценою і пристроями та емуляцію шин. Сесій може бути кілька водночас. Зупинка однієї сцени лишає решту працювати.
+**Session.** A session config names the world and the vessels with their places. `drydock up` opens the world in Gazebo and starts one machine per vessel. `drydock down` stops the session. `drydock ps` shows what is running. The first mode is a window on the scene.
 
-**Потоки.** Кадр камери і звук ідуть окремо від регістрів. Програма забирає їх так само, як на платі: кадр — з камери, звук — зі звукової карти.
+**Scene and board.** The package's component in the scene reads the body and gives the guest driver the bytes that driver would read from a chip on a board. A write from the program into an actuator's registers returns to the scene, and the body code carries it out.
 
-**Програма на платі.** Образ програми, зібраний для апарата, запускається і в симуляції, і на платі. Гостьова система, зібрана для QEMU, лишається частиною симуляції.
+**The dock.** A long-running process holds what every session shares: the link between the scene and the devices, and the emulation of the buses. Several sessions can run at once. Stopping one scene leaves the others running.
 
-Окремим кроком, уже за межами поточної специфікації, лишаються інші шини, інша система збірки гостя, інші архітектури, опис пристроїв реальної плати, підпис пакетів і складніша поведінка регістрів. Логер та інші службові процеси гостя, крім самої програми, теж отримають власний опис.
+**Streams.** A camera frame and sound travel apart from the registers. The program takes them the way it would on a board: a frame from a camera, sound from a sound card.
+
+**The program on a board.** The program image built for a vessel starts in simulation and on a board. The guest system built for QEMU stays part of the simulation.
+
+A later step, beyond the current specification, covers other buses, another guest build system, other architectures, a description of the devices on a real board, package signing, and richer register behavior. A logger and other guest services besides the program itself will get their own description too.
